@@ -1,0 +1,19 @@
+{
+  "name": "aliendrive-sdk-example",
+  "version": "1.0.0",
+  "description": "Example usage of the AlienDrive SDK — S3-like cloud storage",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "upload": "node examples/upload.js",
+    "download": "node examples/download.js",
+    "list": "node examples/list.js",
+    "backup": "node examples/backup-folder.js",
+    "sync": "node examples/sync.js"
+  },
+  "dependencies": {
+    "aliendrive-sdk": "^1.0.0"
+  },
+  "keywords": ["aliendrive", "sdk", "example", "cloud-storage"],
+  "license": "MIT"
+}
