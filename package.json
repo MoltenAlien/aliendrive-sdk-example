@@ -12,8 +12,13 @@
     "sync": "node examples/sync.js"
   },
   "dependencies": {
-    "aliendrive-sdk": "^1.0.0"
+    "aliendrive-sdk": "^1.1.0"
   },
-  "keywords": ["aliendrive", "sdk", "example", "cloud-storage"],
+  "keywords": [
+    "aliendrive",
+    "sdk",
+    "example",
+    "cloud-storage"
+  ],
   "license": "MIT"
 }

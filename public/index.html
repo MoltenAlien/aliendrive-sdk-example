@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>AlienDrive SDK Demo</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, sans-serif; background: #0a0a0a; color: #e5e5e5; padding: 20px; }
+        h1 { font-size: 24px; margin-bottom: 4px; }
+        .subtitle { color: #666; font-size: 14px; margin-bottom: 24px; }
+        .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; max-width: 1000px; }
+        .card { background: #111; border: 1px solid #222; border-radius: 8px; padding: 16px; }
+        .card h3 { font-size: 14px; color: #888; margin-bottom: 12px; }
+        input, select { width: 100%; padding: 8px; background: #1a1a1a; border: 1px solid #333; border-radius: 4px; color: #e5e5e5; font-size: 13px; margin-bottom: 8px; }
+        button { padding: 8px 16px; background: #4ade80; color: #000; border: none; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 13px; }
+        button:hover { background: #22c55e; }
+        button.red { background: #f87171; } button.red:hover { background: #ef4444; }
+        button.blue { background: #60a5fa; } button.blue:hover { background: #3b82f6; }
+        .result { margin-top: 12px; background: #0a0a0a; border: 1px solid #222; border-radius: 6px; padding: 12px; font-size: 12px; font-family: monospace; max-height: 300px; overflow: auto; white-space: pre-wrap; word-break: break-all; }
+        .file-item { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 4px; font-size: 13px; }
+        .file-item:hover { background: #1a1a1a; }
+        .file-item .name { flex: 1; }
+        .file-item .size { color: #666; font-size: 12px; }
+        .file-item .actions { display: flex; gap: 4px; }
+        .file-item .actions button { padding: 2px 8px; font-size: 11px; }
+        .breadcrumb { display: flex; gap: 4px; margin-bottom: 8px; font-size: 13px; flex-wrap: wrap; }
+        .bc-link { color: #60a5fa; cursor: pointer; } .bc-link:hover { text-decoration: underline; }
+        .bc-sep { color: #444; }
+        .status { padding: 8px 12px; border-radius: 6px; font-size: 13px; margin-bottom: 12px; display: none; }
+        .status.ok { display: block; background: #1a3a2a; color: #4ade80; }
+        .status.err { display: block; background: #3a1a1a; color: #f87171; }
+        .upload-zone { border: 2px dashed #333; border-radius: 8px; padding: 24px; text-align: center; color: #666; cursor: pointer; margin-bottom: 12px; }
+        .upload-zone:hover, .upload-zone.drag { border-color: #4ade80; color: #4ade80; }
+        .full { grid-column: 1 / -1; }
+        .folder-link { cursor: pointer; color: #60a5fa; }
+        .folder-link:hover { text-decoration: underline; }
+    </style>
+</head>
+<body>
+    <h1>AlienDrive SDK Demo</h1>
+    <p class="subtitle">Local server powered by aliendrive-sdk</p>
+
+    <div id="status" class="status"></div>
+
+    <div class="grid">
+        <div class="card full">
+            <h3>File Browser</h3>
+            <div class="breadcrumb" id="breadcrumb"></div>
+            <div id="files">Loading...</div>
+        </div>
+
+        <div class="card">
+            <h3>Upload</h3>
+            <div class="upload-zone" id="dropzone">Drop files here or click to browse</div>
+            <input type="file" id="fileInput" style="display:none" multiple>
+            <input type="text" id="uploadPrefix" placeholder="Remote path prefix (e.g. Documents/)">
+            <div id="uploadProgress" style="display:none">
+                <div style="font-size:12px;color:#888;margin-bottom:4px">
+                    <span id="uploadStatus">Uploading...</span>
+                    <span id="uploadPercent" style="float:right">0%</span>
+                </div>
+                <div style="background:#222;border-radius:4px;height:8px;overflow:hidden">
+                    <div id="uploadBar" style="background:#4ade80;height:100%;border-radius:4px;width:0%;transition:width 0.3s"></div>
+                </div>
+                <div style="font-size:11px;color:#555;margin-top:4px;display:flex;justify-content:space-between">
+                    <span id="uploadDetail"></span>
+                    <span id="uploadSpeed"></span>
+                </div>
+            </div>
+            <div id="uploadResult" class="result" style="display:none"></div>
+        </div>
+
+        <div class="card">
+            <h3>S3 Operations</h3>
+            <input type="text" id="s3key" placeholder="Key (e.g. Documents/file.txt)">
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button id="btnHead">HEAD</button>
+                <button class="blue" id="btnGet">GET</button>
+                <button class="red" id="btnDel">DELETE</button>
+            </div>
+            <div id="s3Result" class="result" style="display:none"></div>
+        </div>
+
+        <div class="card">
+            <h3>Create Folder</h3>
+            <input type="text" id="folderName" placeholder="Folder name">
+            <button id="btnFolder">Create</button>
+            <div id="folderResult" class="result" style="display:none"></div>
+        </div>
+
+        <div class="card">
+            <h3>Storage Usage</h3>
+            <div id="usage">Loading...</div>
+        </div>
+    </div>
+
+    <script>
+        var currentPrefix = '';
+
+        function api(path, opts) {
+            return fetch('/api' + path, opts).then(function(r) { return r.json(); });
+        }
+
+        function showStatus(msg, ok) {
+            var el = document.getElementById('status');
+            el.textContent = msg;
+            el.className = 'status ' + (ok ? 'ok' : 'err');
+            el.style.display = 'block';
+            setTimeout(function() { el.style.display = 'none'; }, 3000);
+        }
+
+        function formatSize(b) {
+            if (b < 1024) return b + ' B';
+            if (b < 1024*1024) return (b/1024).toFixed(1) + ' KB';
+            if (b < 1024*1024*1024) return (b/(1024*1024)).toFixed(1) + ' MB';
+            return (b/(1024*1024*1024)).toFixed(2) + ' GB';
+        }
+
+        function browse(prefix) {
+            currentPrefix = prefix;
+            api('/list?prefix=' + encodeURIComponent(prefix)).then(function(data) {
+                // Breadcrumb
+                var bc = document.getElementById('breadcrumb');
+                bc.innerHTML = '';
+                var rootLink = document.createElement('span');
+                rootLink.className = 'bc-link';
+                rootLink.textContent = 'Root';
+                rootLink.onclick = function() { browse(''); };
+                bc.appendChild(rootLink);
+
+                var parts = prefix.split('/').filter(Boolean);
+                var path = '';
+                parts.forEach(function(p) {
+                    path += p + '/';
+                    var sep = document.createElement('span');
+                    sep.className = 'bc-sep';
+                    sep.textContent = ' / ';
+                    bc.appendChild(sep);
+
+                    var link = document.createElement('span');
+                    link.className = 'bc-link';
+                    link.textContent = p;
+                    (function(pp) { link.onclick = function() { browse(pp); }; })(path);
+                    bc.appendChild(link);
+                });
+
+                // Files list
+                var container = document.getElementById('files');
+                container.innerHTML = '';
+
+                data.CommonPrefixes.forEach(function(f) {
+                    var name = f.Prefix.replace(prefix, '').replace(/\/$/, '');
+                    var div = document.createElement('div');
+                    div.className = 'file-item';
+                    div.innerHTML = '<span>&#128193;</span><span class="name folder-link">' + name + '</span><span class="size">folder</span>';
+                    div.querySelector('.folder-link').onclick = function() { browse(f.Prefix); };
+                    container.appendChild(div);
+                });
+
+                data.Contents.forEach(function(f) {
+                    var name = f.Key.replace(prefix, '');
+                    var div = document.createElement('div');
+                    div.className = 'file-item';
+
+                    var icon = document.createElement('span');
+                    icon.textContent = '\uD83D\uDCC4';
+                    div.appendChild(icon);
+
+                    var nameSpan = document.createElement('span');
+                    nameSpan.className = 'name';
+                    nameSpan.textContent = name;
+                    div.appendChild(nameSpan);
+
+                    var sizeSpan = document.createElement('span');
+                    sizeSpan.className = 'size';
+                    sizeSpan.textContent = formatSize(f.Size);
+                    div.appendChild(sizeSpan);
+
+                    var actions = document.createElement('div');
+                    actions.className = 'actions';
+
+                    var dlBtn = document.createElement('button');
+                    dlBtn.className = 'blue';
+                    dlBtn.textContent = 'DL';
+                    (function(key) { dlBtn.onclick = function() { window.open('/api/download?key=' + encodeURIComponent(key), '_blank'); }; })(f.Key);
+                    actions.appendChild(dlBtn);
+
+                    var delBtn = document.createElement('button');
+                    delBtn.className = 'red';
+                    delBtn.textContent = 'Del';
+                    (function(key) {
+                        delBtn.onclick = function() {
+                            if (confirm('Delete ' + key + '?')) {
+                                api('/delete?key=' + encodeURIComponent(key), { method: 'DELETE' }).then(function() {
+                                    showStatus('Deleted: ' + key, true);
+                                    browse(currentPrefix);
+                                });
+                            }
+                        };
+                    })(f.Key);
+                    actions.appendChild(delBtn);
+
+                    div.appendChild(actions);
+                    container.appendChild(div);
+                });
+
+                if (data.CommonPrefixes.length === 0 && data.Contents.length === 0) {
+                    container.innerHTML = '<div style="color:#555;padding:8px">Empty</div>';
+                }
+            });
+        }
+
+        function uploadFiles(files) {
+            var prefix = document.getElementById('uploadPrefix').value;
+            var fileList = Array.from(files);
+            var totalFiles = fileList.length;
+            var totalSize = 0;
+            fileList.forEach(function(f) { totalSize += f.size; });
+
+            // Show progress UI
+            var progressDiv = document.getElementById('uploadProgress');
+            var statusEl = document.getElementById('uploadStatus');
+            var percentEl = document.getElementById('uploadPercent');
+            var barEl = document.getElementById('uploadBar');
+            var detailEl = document.getElementById('uploadDetail');
+            var speedEl = document.getElementById('uploadSpeed');
+            var resultEl = document.getElementById('uploadResult');
+            resultEl.style.display = 'none';
+            progressDiv.style.display = 'block';
+
+            var uploadedSize = 0;
+            var uploadedCount = 0;
+            var results = [];
+            var startTime = Date.now();
+
+            function updateProgress(currentFileName, currentFileSize, fileDone) {
+                if (fileDone) {
+                    uploadedSize += currentFileSize;
+                    uploadedCount++;
+                }
+                var pct = totalSize > 0 ? Math.round((uploadedSize / totalSize) * 100) : 0;
+                var elapsed = (Date.now() - startTime) / 1000;
+                var speed = elapsed > 0 ? uploadedSize / elapsed : 0;
+                var speedStr = speed > 1024*1024
+                    ? (speed / (1024*1024)).toFixed(2) + ' MB/s'
+                    : (speed / 1024).toFixed(1) + ' KB/s';
+
+                statusEl.textContent = fileDone && uploadedCount === totalFiles
+                    ? 'Complete!'
+                    : 'Uploading ' + currentFileName + '...';
+                percentEl.textContent = pct + '%';
+                barEl.style.width = pct + '%';
+                detailEl.textContent = uploadedCount + '/' + totalFiles + ' files — ' + formatSize(uploadedSize) + ' / ' + formatSize(totalSize);
+                speedEl.textContent = speedStr;
+            }
+
+            async function uploadSequential() {
+                for (var i = 0; i < fileList.length; i++) {
+                    var file = fileList[i];
+                    updateProgress(file.name, file.size, false);
+
+                    var formData = new FormData();
+                    formData.append('file', file);
+                    formData.append('prefix', prefix);
+
+                    try {
+                        var r = await fetch('/api/upload', { method: 'POST', body: formData });
+                        var data = await r.json();
+                        results.push(data);
+                        updateProgress(file.name, file.size, true);
+                    } catch(err) {
+                        results.push({ error: err.message, name: file.name });
+                        updateProgress(file.name, file.size, true);
+                    }
+                }
+
+                var elapsed = (Date.now() - startTime) / 1000;
+                var speed = totalSize / elapsed;
+                var speedStr = speed > 1024*1024
+                    ? (speed / (1024*1024)).toFixed(2) + ' MB/s'
+                    : (speed / 1024).toFixed(1) + ' KB/s';
+
+                var summary = 'Uploaded ' + totalFiles + ' file(s) — ' +
+                    formatSize(totalSize) + ' in ' + elapsed.toFixed(1) + 's (' + speedStr + ')';
+
+                resultEl.style.display = 'block';
+                resultEl.textContent = summary + '\n\n' + JSON.stringify(results, null, 2);
+                showStatus(summary, true);
+                browse(currentPrefix);
+
+                // Hide progress after 3s
+                setTimeout(function() { progressDiv.style.display = 'none'; }, 3000);
+            }
+
+            uploadSequential();
+        }
+
+        // Drag & drop
+        var dz = document.getElementById('dropzone');
+        dz.addEventListener('click', function() { document.getElementById('fileInput').click(); });
+        document.getElementById('fileInput').addEventListener('change', function() { uploadFiles(this.files); });
+        dz.addEventListener('dragover', function(e) { e.preventDefault(); e.stopPropagation(); dz.classList.add('drag'); });
+        dz.addEventListener('dragleave', function(e) { e.preventDefault(); e.stopPropagation(); dz.classList.remove('drag'); });
+        dz.addEventListener('drop', function(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            dz.classList.remove('drag');
+            if (e.dataTransfer.files.length > 0) {
+                uploadFiles(e.dataTransfer.files);
+            }
+        });
+
+        // S3 buttons
+        document.getElementById('btnHead').onclick = function() {
+            var key = document.getElementById('s3key').value;
+            if (!key) return;
+            api('/head?key=' + encodeURIComponent(key)).then(function(data) {
+                document.getElementById('s3Result').style.display = 'block';
+                document.getElementById('s3Result').textContent = JSON.stringify(data, null, 2);
+            });
+        };
+        document.getElementById('btnGet').onclick = function() {
+            var key = document.getElementById('s3key').value;
+            if (!key) return;
+            window.open('/api/download?key=' + encodeURIComponent(key), '_blank');
+        };
+        document.getElementById('btnDel').onclick = function() {
+            var key = document.getElementById('s3key').value;
+            if (!key) return;
+            api('/delete?key=' + encodeURIComponent(key), { method: 'DELETE' }).then(function() {
+                showStatus('Deleted: ' + key, true);
+                document.getElementById('s3Result').style.display = 'block';
+                document.getElementById('s3Result').textContent = 'Deleted: ' + key;
+                browse(currentPrefix);
+            });
+        };
+
+        // Create folder
+        document.getElementById('btnFolder').onclick = function() {
+            var name = document.getElementById('folderName').value;
+            if (!name) return;
+            var key = currentPrefix + name + '/.keep';
+            api('/put?key=' + encodeURIComponent(key), { method: 'PUT' }).then(function() {
+                showStatus('Created folder: ' + name, true);
+                document.getElementById('folderName').value = '';
+                browse(currentPrefix);
+            });
+        };
+
+        // Usage
+        api('/usage').then(function(data) {
+            var pct = Math.min(100, (data.storageUsed / data.storageLimit * 100));
+            document.getElementById('usage').innerHTML =
+                '<div style="font-size:13px">' +
+                '<div>Storage: ' + formatSize(data.storageUsed) + ' / ' + formatSize(data.storageLimit) + '</div>' +
+                '<div style="background:#222;border-radius:4px;height:8px;margin:8px 0"><div style="background:#4ade80;height:100%;border-radius:4px;width:' + pct + '%"></div></div>' +
+                '<div>Bandwidth: ' + formatSize(data.bandwidthUsed) + ' / ' + formatSize(data.bandwidthLimit) + '</div>' +
+                (data.plan ? '<div style="color:#888;margin-top:4px">Plan: ' + data.plan + '</div>' : '') +
+                '</div>';
+        });
+
+        // Init
+        browse('');
+    </script>
+</body>
+</html>
